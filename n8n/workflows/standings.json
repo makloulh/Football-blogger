@@ -1,0 +1,139 @@
+{
+  "name": "Football Auto-Blogger - Standings",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Daily 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://v3.football.api-sports.io/standings",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "league",
+              "value": "39"
+            },
+            {
+              "name": "season",
+              "value": "={{ new Date().getFullYear() }}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-apisports-key",
+              "value": "REPLACE_WITH_API_KEY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fetch-standings",
+      "name": "Fetch Standings (API-Football)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node — Standings -> WordPress table (no LLM)\n// Build a WordPress-ready standings table from API-Football data.\n// Adjust field paths if you use a different provider.\n\nconst data = $input.first().json;\n\nconst table = data.response?.[0]?.league?.standings?.[0] ?? data.standings ?? [];\nconst leagueName = data.response?.[0]?.league?.name ?? 'League';\n\nconst headers = ['#', 'Team', 'P', 'W', 'D', 'L', 'GD', 'Pts'];\nlet html = `<h2>${leagueName} — Standings</h2>`;\nhtml += '<table><thead><tr>' + headers.map(h => `<th>${h}</th>`).join('') + '</tr></thead><tbody>';\n\nfor (const t of table) {\n  html += '<tr>'\n    + `<td>${t.rank}</td>`\n    + `<td>${t.team?.name ?? ''}</td>`\n    + `<td>${t.all?.played ?? ''}</td>`\n    + `<td>${t.all?.win ?? ''}</td>`\n    + `<td>${t.all?.draw ?? ''}</td>`\n    + `<td>${t.all?.lose ?? ''}</td>`\n    + `<td>${t.goalsDiff ?? ''}</td>`\n    + `<td><strong>${t.points ?? ''}</strong></td>`\n    + '</tr>';\n}\nhtml += '</tbody></table>';\n\nreturn [{ json: {\n  status: 'draft',\n  title: `${leagueName} Standings — ${new Date().toLocaleDateString('en-GB')}`,\n  content: html,\n  categories: ['Standings'],\n  tags: [leagueName, 'standings', 'table']\n}}];\n"
+      },
+      "id": "build-standings-table",
+      "name": "Build Standings Table",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "post",
+        "operation": "create",
+        "title": "={{ $json.title }}",
+        "additionalFields": {
+          "content": "={{ $json.content }}",
+          "status": "={{ $json.status }}"
+        }
+      },
+      "id": "wordpress-create-post",
+      "name": "WordPress - Create Draft",
+      "type": "n8n-nodes-base.wordpress",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "credentials": {
+        "wordpressApi": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "WordPress site"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 07:00": {
+      "main": [
+        [
+          {
+            "node": "Fetch Standings (API-Football)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Standings (API-Football)": {
+      "main": [
+        [
+          {
+            "node": "Build Standings Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Standings Table": {
+      "main": [
+        [
+          {
+            "node": "WordPress - Create Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

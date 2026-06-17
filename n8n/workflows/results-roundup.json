@@ -1,0 +1,135 @@
+{
+  "name": "Football Auto-Blogger - Results Roundup",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 23
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Daily 23:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://v3.football.api-sports.io/fixtures",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "date",
+              "value": "={{ $now.format('yyyy-MM-dd') }}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-apisports-key",
+              "value": "REPLACE_WITH_API_KEY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fetch-fixtures",
+      "name": "Fetch Fixtures (API-Football)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node — Results roundup -> WordPress (no LLM)\n// Build a results roundup grouped by league from a fixtures endpoint.\n\nconst data = $input.first().json;\nconst fixtures = data.response ?? [];\n\nconst byLeague = {};\nfor (const f of fixtures) {\n  const lg = f.league?.name ?? 'Other';\n  (byLeague[lg] ??= []).push(f);\n}\n\nlet html = '';\nfor (const [lg, games] of Object.entries(byLeague)) {\n  html += `<h3>${lg}</h3><ul>`;\n  for (const g of games) {\n    const h = g.teams?.home?.name, a = g.teams?.away?.name;\n    const hs = g.goals?.home ?? '-', as = g.goals?.away ?? '-';\n    html += `<li>${h} ${hs}–${as} ${a}</li>`;\n  }\n  html += '</ul>';\n}\n\nreturn [{ json: {\n  status: 'draft',\n  title: `Results Roundup — ${new Date().toLocaleDateString('en-GB')}`,\n  content: html || '<p>No fixtures for this period.</p>',\n  categories: ['Results'],\n  tags: ['results', 'scores']\n}}];\n"
+      },
+      "id": "build-results-roundup",
+      "name": "Build Results Roundup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "post",
+        "operation": "create",
+        "title": "={{ $json.title }}",
+        "additionalFields": {
+          "content": "={{ $json.content }}",
+          "status": "={{ $json.status }}"
+        }
+      },
+      "id": "wordpress-create-post",
+      "name": "WordPress - Create Draft",
+      "type": "n8n-nodes-base.wordpress",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "credentials": {
+        "wordpressApi": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "WordPress site"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 23:00": {
+      "main": [
+        [
+          {
+            "node": "Fetch Fixtures (API-Football)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Fixtures (API-Football)": {
+      "main": [
+        [
+          {
+            "node": "Build Results Roundup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Results Roundup": {
+      "main": [
+        [
+          {
+            "node": "WordPress - Create Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
